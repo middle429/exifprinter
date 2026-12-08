@@ -274,11 +274,12 @@ function swap(a, b) { [S.items[a], S.items[b]] = [S.items[b], S.items[a]]; build
 
 // ---------- 読み込み ----------
 $("open").onclick = () => $("file").click();
-$("file").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
+// files は入力欄を空にすると一緒に空になるため、先に配列へコピーする
+$("file").onchange = e => { const list = Array.from(e.target.files); e.target.value = ""; addFiles(list); };
 const stage = $("stage");
 stage.addEventListener("dragover", e => { e.preventDefault(); stage.classList.add("drag"); });
 stage.addEventListener("dragleave", () => stage.classList.remove("drag"));
-stage.addEventListener("drop", e => { e.preventDefault(); stage.classList.remove("drag"); addFiles(e.dataTransfer.files); });
+stage.addEventListener("drop", e => { e.preventDefault(); stage.classList.remove("drag"); addFiles(Array.from(e.dataTransfer.files)); });
 
 async function addFiles(list) {
   for (const file of list) {
