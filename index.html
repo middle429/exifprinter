@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c0c0e">
+<title>EXIF Printer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500&family=Cormorant+Garamond:wght@500&family=Montserrat:wght@500&family=Josefin+Sans:wght@400&family=Space+Mono:wght@400&family=Bebas+Neue&family=Shippori+Mincho:wght@500&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0c0c0e; --panel: #151518; --card: #1d1d21; --line: #2b2b31;
+    --text: #ececf0; --mute: #8b8b96; --accent: #e9c98a;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: "Zen Kaku Gothic New", system-ui, sans-serif; font-size: 14px;
+    display: flex; overflow: hidden;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+
+  /* ---- ステージ ---- */
+  main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  #stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 20px; position: relative; }
+  #stage.drag::after { content: ""; position: absolute; inset: 12px; border: 1.5px dashed var(--accent); border-radius: 16px; pointer-events: none; }
+  #cv { max-width: 100%; max-height: 100%; border-radius: 4px; box-shadow: 0 20px 60px rgba(0,0,0,.6); cursor: grab; touch-action: none; }
+  #cv:active { cursor: grabbing; }
+  #empty { text-align: center; color: var(--mute); }
+  #empty .logo { font-family: "Playfair Display", serif; font-size: 34px; color: var(--text); letter-spacing: .02em; }
+  #empty .logo i { color: var(--accent); }
+  #empty p { margin: 8px 0 22px; font-size: 13px; }
+  .cta { background: var(--accent); color: #17130a; border: 0; border-radius: 999px; padding: 13px 28px; font-weight: 700; }
+  #tip { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--mute); background: rgba(21,21,24,.8); padding: 5px 12px; border-radius: 999px; backdrop-filter: blur(6px); pointer-events: none; white-space: nowrap; }
+  #strip { display: flex; gap: 8px; padding: 0 16px 12px; overflow-x: auto; flex-shrink: 0; }
+  #strip:empty { display: none; }
+  #strip img { height: 52px; width: 52px; object-fit: cover; border-radius: 8px; opacity: .55; border: 2px solid transparent; flex-shrink: 0; }
+  #strip img.sel { opacity: 1; border-color: var(--accent); }
+  #strip .add { height: 52px; width: 52px; border-radius: 8px; border: 1px dashed var(--line); background: none; color: var(--mute); font-size: 22px; flex-shrink: 0; }
+
+  /* ---- パネル ---- */
+  aside { width: 360px; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; flex-shrink: 0; }
+  .tabs { display: flex; padding: 10px 12px 0; gap: 4px; border-bottom: 1px solid var(--line); }
+  .tabs button { flex: 1; background: none; border: 0; padding: 10px 0 12px; color: var(--mute); border-bottom: 2px solid transparent; font-weight: 500; }
+  .tabs button.on { color: var(--text); border-color: var(--accent); }
+  .pane { flex: 1; overflow-y: auto; padding: 14px 16px 24px; display: none; }
+  .pane.on { display: block; }
+  .lbl { font-size: 11px; letter-spacing: .08em; color: var(--mute); margin: 18px 0 8px; text-transform: uppercase; }
+  .lbl:first-child { margin-top: 2px; }
+
+  /* 項目カード */
+  .item { background: var(--card); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; border: 1px solid transparent; }
+  .item.off { opacity: .5; }
+  .item .top { display: flex; align-items: center; gap: 10px; }
+  .item .name { flex: 1; font-weight: 700; white-space: nowrap; }
+  .item .val { font-size: 11px; color: var(--mute); max-width: 110px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .icon { width: 34px; height: 34px; border-radius: 8px; border: 0; background: #26262c; color: var(--text); }
+  .icon:disabled { opacity: .25; }
+  .item .sub { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  .item .sub input[type=text] { flex: 1; min-width: 0; background: #121215; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
+  .chip { border: 1px solid var(--line); background: none; border-radius: 999px; padding: 6px 12px; font-size: 12px; color: var(--mute); white-space: nowrap; }
+  .chip.on { background: var(--accent); border-color: var(--accent); color: #17130a; font-weight: 700; }
+  .chip:disabled { opacity: .3; }
+
+  /* スイッチ */
+  .sw { position: relative; width: 40px; height: 24px; flex-shrink: 0; }
+  .sw input { opacity: 0; position: absolute; inset: 0; margin: 0; z-index: 1; cursor: pointer; }
+  .sw span { position: absolute; inset: 0; background: #34343b; border-radius: 999px; transition: .2s; }
+  .sw span::after { content: ""; position: absolute; width: 18px; height: 18px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; }
+  .sw input:checked + span { background: var(--accent); }
+  .sw input:checked + span::after { transform: translateX(16px); background: #17130a; }
+
+  /* 区切り・整列 */
+  .seg { display: flex; background: var(--card); border-radius: 10px; padding: 3px; gap: 3px; }
+  .seg button { flex: 1; background: none; border: 0; border-radius: 8px; padding: 8px 0; color: var(--mute); }
+  .seg button.on { background: #2e2e35; color: var(--text); }
+
+  /* フォント */
+  .fonts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .font { background: var(--card); border: 1px solid transparent; border-radius: 12px; padding: 10px 12px; text-align: left; }
+  .font.on { border-color: var(--accent); }
+  .font .s { font-size: 18px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .font .n { font-size: 10px; color: var(--mute); margin-top: 4px; font-family: "Zen Kaku Gothic New", sans-serif; }
+
+  .field { margin: 12px 0; }
+  .field .h { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 6px; }
+  .field .h b { color: var(--mute); font-weight: 500; }
+  input[type=range] { width: 100%; accent-color: var(--accent); height: 28px; }
+  .colors { display: flex; gap: 10px; align-items: center; }
+  .colors .sw-c { width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--line); padding: 0; }
+  .colors input[type=color] { width: 34px; height: 34px; border: 0; padding: 0; background: none; border-radius: 50%; }
+  .row { display: flex; align-items: center; justify-content: space-between; margin: 12px 0; }
+
+  .btn { width: 100%; padding: 14px; border-radius: 12px; border: 0; font-weight: 700; background: var(--accent); color: #17130a; margin-bottom: 8px; }
+  .btn.sub { background: var(--card); color: var(--text); }
+  .btn:disabled { opacity: .35; }
+  #info { margin-top: 14px; font-size: 12px; color: var(--mute); white-space: pre-wrap; line-height: 1.7; }
+
+  /* ---- スマホ ---- */
+  @media (max-width: 820px) {
+    /* ページ全体を縦にスクロールさせ、プレビューは上に貼り付ける（埋め込み枠でも動く） */
+    html, body { height: auto; }
+    body { overflow: visible; }
+    body { display: block; }
+    main { position: sticky; top: 0; z-index: 5; background: var(--bg); height: clamp(260px, 92vw, 460px); }
+    #stage { padding: 10px; }
+    aside { width: 100%; height: auto; border-left: 0; border-top: 1px solid var(--line); border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+    .pane { overflow: visible; }
+    .icon { width: 40px; height: 40px; }
+    .chip { padding: 8px 14px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div id="stage">
+    <canvas id="cv" hidden></canvas>
+    <div id="tip" hidden>ドラッグで位置を調整</div>
+    <div id="empty">
+      <div class="logo">EXIF <i>Printer</i></div>
+      <p>写真の撮影情報を、好きな場所へ。</p>
+      <button class="cta" id="open">写真を選ぶ</button>
+    </div>
+  </div>
+  <div id="strip"></div>
+</main>
+
+<aside>
+  <div class="tabs">
+    <button data-tab="items" class="on">項目</button>
+    <button data-tab="style">文字</button>
+    <button data-tab="save">保存</button>
+  </div>
+
+  <section class="pane on" id="p-items">
+    <div class="lbl">表示する項目</div>
+    <div id="items"></div>
+    <div class="lbl">同じ行に並べるときの区切り</div>
+    <div class="seg" id="sep"></div>
+  </section>
+
+  <section class="pane" id="p-style">
+    <div class="lbl">フォント</div>
+    <div class="fonts" id="fonts"></div>
+    <div class="lbl">サイズ・色</div>
+    <div class="field"><div class="h"><span>サイズ</span><b id="sizeV"></b></div>
+      <input id="size" type="range" min="1" max="10" step="0.1" value="2.6"></div>
+    <div class="field"><div class="h"><span>不透明度</span><b id="opV"></b></div>
+      <input id="op" type="range" min="0.2" max="1" step="0.05" value="1"></div>
+    <div class="colors" id="colors"></div>
+    <div class="lbl">整列</div>
+    <div class="seg" id="align"></div>
+    <div class="row"><span>文字に影を付ける</span>
+      <label class="sw"><input id="shadow" type="checkbox" checked><span></span></label></div>
+  </section>
+
+  <section class="pane" id="p-save">
+    <div class="lbl">書式</div>
+    <div class="seg" id="fmt"></div>
+    <div class="lbl">保存</div>
+    <button class="btn" id="saveOne" disabled>表示中の写真を保存</button>
+    <button class="btn sub" id="saveAll" disabled>すべて保存</button>
+    <div id="info"></div>
+  </section>
+</aside>
+<input id="file" type="file" accept="image/*" multiple hidden>
+
+<script src="exifr.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+
+// ---------- 設定 ----------
+const FONTS = [
+  { n: "Playfair",   f: "Playfair Display",   w: 500, g: "serif" },
+  { n: "Cormorant",  f: "Cormorant Garamond", w: 500, g: "serif" },
+  { n: "Montserrat", f: "Montserrat",         w: 500, g: "sans-serif" },
+  { n: "Josefin",    f: "Josefin Sans",       w: 400, g: "sans-serif" },
+  { n: "Space Mono", f: "Space Mono",         w: 400, g: "monospace" },
+  { n: "Bebas",      f: "Bebas Neue",         w: 400, g: "sans-serif" },
+  { n: "しっぽり明朝", f: "Shippori Mincho",    w: 500, g: "serif" },
+  { n: "Zen角ゴ",    f: "Zen Kaku Gothic New", w: 500, g: "sans-serif" },
+];
+const SEPS = [["｜", "  |  "], ["・", "  ·  "], ["空白", "   "]];
+const S = {
+  font: 2, sep: 0, align: "left", fmt: "image/jpeg", color: "#ffffff",
+  // 項目: join=前の表示項目と同じ行に並べる
+  items: [
+    { k: "camera", label: "カメラ", on: true,  join: false, prefix: "" },
+    { k: "lens",   label: "レンズ", on: true,  join: false, prefix: "" },
+    { k: "ss",     label: "SS",     on: true,  join: false, prefix: "" },
+    { k: "f",      label: "F値",    on: true,  join: true,  prefix: "" },
+    { k: "iso",    label: "ISO",    on: true,  join: true,  prefix: "ISO " },
+  ],
+  pos: { x: 0.5, y: 0.92 },     // テキストブロック中心（画像に対する割合）
+};
+const photos = []; let cur = -1;
+let lastBox = null;
+
+// ---------- UI構築 ----------
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.id === "p-" + b.dataset.tab));
+});
+
+function segment(el, opts, get, set) {
+  el.innerHTML = "";
+  opts.forEach(([label, val]) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.onclick = () => { set(val); segment(el, opts, get, set); draw(); };
+    if (get() === val) b.className = "on";
+    el.append(b);
+  });
+}
+segment($("sep"), SEPS.map((s, i) => [s[0], i]), () => S.sep, v => S.sep = v);
+segment($("align"), [["左", "left"], ["中央", "center"], ["右", "right"]], () => S.align, v => S.align = v);
+segment($("fmt"), [["JPEG", "image/jpeg"], ["PNG", "image/png"]], () => S.fmt, v => S.fmt = v);
+
+function buildFonts() {
+  const box = $("fonts"); box.innerHTML = "";
+  FONTS.forEach((f, i) => {
+    const b = document.createElement("button");
+    b.className = "font" + (i === S.font ? " on" : "");
+    b.innerHTML = `<div class="s" style="font-family:'${f.f}',${f.g};font-weight:${f.w}">1/250s F2.8</div><div class="n">${f.n}</div>`;
+    b.onclick = () => { S.font = i; buildFonts(); draw(); };
+    box.append(b);
+  });
+}
+buildFonts();
+
+["#ffffff", "#111111", "#e9c98a", "#ff6b4a"].forEach(c => {
+  const b = document.createElement("button");
+  b.className = "sw-c"; b.style.background = c;
+  b.onclick = () => { S.color = c; $("color").value = c; draw(); };
+  $("colors").append(b);
+});
+const ci = document.createElement("input");
+ci.type = "color"; ci.id = "color"; ci.value = S.color;
+ci.oninput = () => { S.color = ci.value; draw(); };
+$("colors").append(ci);
+["size", "op", "shadow"].forEach(id => $(id).addEventListener("input", draw));
+
+function buildItems() {
+  const box = $("items"); box.innerHTML = "";
+  const ex = photos[cur]?.exif || {};
+  S.items.forEach((it, i) => {
+    const firstOn = S.items.findIndex(x => x.on) === i;
+    const d = document.createElement("div");
+    d.className = "item" + (it.on ? "" : " off");
+    d.innerHTML = `
+      <div class="top">
+        <label class="sw"><input type="checkbox" ${it.on ? "checked" : ""}><span></span></label>
+        <div class="name">${it.label}</div>
+        <div class="val">${ex[it.k] ?? ""}</div>
+        <button class="icon up" ${i === 0 ? "disabled" : ""} aria-label="上へ">↑</button>
+        <button class="icon dn" ${i === S.items.length - 1 ? "disabled" : ""} aria-label="下へ">↓</button>
+      </div>
+      <div class="sub">
+        <button class="chip join ${it.join && !firstOn ? "on" : ""}" ${firstOn || !it.on ? "disabled" : ""}>前と同じ行</button>
+        <input type="text" placeholder="接頭辞（例: ISO ）" value="${it.prefix.replace(/"/g, "&quot;")}">
+      </div>`;
+    d.querySelector("input[type=checkbox]").onchange = e => { it.on = e.target.checked; buildItems(); draw(); };
+    d.querySelector(".up").onclick = () => { swap(i, i - 1); };
+    d.querySelector(".dn").onclick = () => { swap(i, i + 1); };
+    d.querySelector(".join").onclick = () => { it.join = !it.join; buildItems(); draw(); };
+    d.querySelector("input[type=text]").oninput = e => { it.prefix = e.target.value; draw(); };
+    box.append(d);
+  });
+}
+function swap(a, b) { [S.items[a], S.items[b]] = [S.items[b], S.items[a]]; buildItems(); draw(); }
+
+// ---------- 読み込み ----------
+$("open").onclick = () => $("file").click();
+$("file").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
+const stage = $("stage");
+stage.addEventListener("dragover", e => { e.preventDefault(); stage.classList.add("drag"); });
+stage.addEventListener("dragleave", () => stage.classList.remove("drag"));
+stage.addEventListener("drop", e => { e.preventDefault(); stage.classList.remove("drag"); addFiles(e.dataTransfer.files); });
+
+async function addFiles(list) {
+  for (const file of list) {
+    if (!file.type.startsWith("image/")) continue;
+    try {
+      const bmp = await createImageBitmap(file);   // EXIFの向きを自動適用
+      let raw = {};
+      try { raw = await exifr.parse(file) || {}; } catch {}
+      photos.push({ file, bmp, exif: formatExif(raw), url: URL.createObjectURL(file) });
+    } catch (err) { console.warn("読み込み失敗", file.name, err); }
+  }
+  if (cur < 0 && photos.length) cur = 0;
+  refresh();
+}
+
+const num = v => v == null ? NaN : typeof v === "number" ? v : (v[1] ? v[0] / v[1] : NaN);
+function formatExif(r) {
+  let cam = (r.Model || "").trim();
+  const make = (r.Make || "").trim();
+  if (cam && make && !cam.toLowerCase().startsWith(make.toLowerCase().split(" ")[0])) cam = make + " " + cam;
+  const t = num(r.ExposureTime), fn = num(r.FNumber);
+  return {
+    camera: cam, lens: (r.LensModel || "").trim(),
+    ss: t > 0 ? (t >= 1 ? `${+t.toFixed(1)}s` : `1/${Math.round(1 / t)}s`) : "",
+    f: fn > 0 ? `F${+fn.toFixed(1)}` : "",
+    iso: r.ISO != null ? String(r.ISO) : "",
+  };
+}
+
+// 項目 → 行の配列。値のない項目は飛ばすので、何を変更しても崩れない
+function buildLines(ex) {
+  const sep = SEPS[S.sep][1], lines = [];
+  let open = false;
+  for (const it of S.items) {
+    if (!it.on || !ex[it.k]) continue;
+    const t = it.prefix + ex[it.k];
+    if (it.join && open) lines[lines.length - 1] += sep + t;
+    else { lines.push(t); open = true; }
+  }
+  return lines;
+}
+
+// ---------- 描画 ----------
+function fontStr(px) { const f = FONTS[S.font]; return `${f.w} ${px}px "${f.f}", ${f.g}`; }
+
+function render(p, cv) {
+  const W = p.bmp.width, H = p.bmp.height;
+  cv.width = W; cv.height = H;
+  const g = cv.getContext("2d");
+  g.drawImage(p.bmp, 0, 0);
+  const lines = buildLines(p.exif);
+  if (!lines.length) return null;
+  const fs = Math.min(W, H) * $("size").value / 100, lh = fs * 1.4;
+  g.font = fontStr(fs); g.textBaseline = "top";
+  const bw = Math.max(...lines.map(l => g.measureText(l).width));
+  const bh = (lines.length - 1) * lh + fs;
+  let x = S.pos.x * W - bw / 2, y = S.pos.y * H - bh / 2;
+  x = Math.min(Math.max(x, 0), Math.max(0, W - bw));
+  y = Math.min(Math.max(y, 0), Math.max(0, H - bh));
+  g.globalAlpha = +$("op").value;
+  if ($("shadow").checked) { g.shadowColor = "rgba(0,0,0,.65)"; g.shadowBlur = fs * 0.25; g.shadowOffsetY = fs * 0.04; }
+  g.fillStyle = S.color;
+  lines.forEach((l, i) => {
+    const w = g.measureText(l).width;
+    const lx = S.align === "left" ? x : S.align === "right" ? x + bw - w : x + (bw - w) / 2;
+    g.fillText(l, lx, y + i * lh);
+  });
+  g.globalAlpha = 1; g.shadowBlur = 0; g.shadowOffsetY = 0;
+  return { x, y, bw, bh };
+}
+
+const cv = $("cv");
+function draw() {
+  $("sizeV").textContent = $("size").value + "%";
+  $("opV").textContent = Math.round($("op").value * 100) + "%";
+  if (cur < 0) return;
+  const f = FONTS[S.font], str = fontStr(40);
+  if (!document.fonts.check(str)) document.fonts.load(str).then(draw).catch(() => {});
+  lastBox = render(photos[cur], cv);
+  const e = photos[cur].exif;
+  $("info").textContent = photos[cur].file.name + (Object.values(e).every(v => !v) ? "\nEXIFが見つかりませんでした" : "");
+}
+
+function refresh() {
+  const has = cur >= 0;
+  cv.hidden = !has; $("tip").hidden = !has; $("empty").hidden = has;
+  $("saveOne").disabled = !has; $("saveAll").disabled = !has;
+  const strip = $("strip"); strip.innerHTML = "";
+  photos.forEach((p, i) => {
+    const im = document.createElement("img");
+    im.src = p.url; im.className = i === cur ? "sel" : "";
+    im.onclick = () => { cur = i; refresh(); };
+    strip.append(im);
+  });
+  if (has) {
+    const add = document.createElement("button");
+    add.className = "add"; add.textContent = "+"; add.onclick = () => $("file").click();
+    strip.append(add);
+  }
+  buildItems(); draw();
+}
+
+// ---------- ドラッグで位置調整（掴んだ位置からのズレを保つ）----------
+let drag = null;
+cv.addEventListener("pointerdown", e => {
+  const r = cv.getBoundingClientRect();
+  drag = { dx: S.pos.x - (e.clientX - r.left) / r.width, dy: S.pos.y - (e.clientY - r.top) / r.height };
+  cv.setPointerCapture(e.pointerId);
+});
+cv.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const r = cv.getBoundingClientRect();
+  S.pos.x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width + drag.dx));
+  S.pos.y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height + drag.dy));
+  draw();
+});
+["pointerup", "pointercancel"].forEach(t => cv.addEventListener(t, () => drag = null));
+
+// ---------- 保存 ----------
+async function save(p, share) {
+  await document.fonts.load(fontStr(40)).catch(() => {});
+  const c = document.createElement("canvas");
+  render(p, c);
+  const blob = await new Promise(r => c.toBlob(r, S.fmt, 0.95));
+  const name = p.file.name.replace(/\.[^.]+$/, "") + "_exif." + (S.fmt === "image/png" ? "png" : "jpg");
+  const file = new File([blob], name, { type: S.fmt });
+  if (share && matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === "AbortError") return; }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+$("saveOne").onclick = () => save(photos[cur], true);
+$("saveAll").onclick = async () => { for (const p of photos) { await save(p, false); await new Promise(r => setTimeout(r, 300)); } };
+
+buildItems(); draw();
+</script>
+</body>
+</html>
