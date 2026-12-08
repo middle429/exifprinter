@@ -190,6 +190,7 @@ const S = {
   items: [
     { k: "camera", label: "カメラ", on: true,  join: false, prefix: "" },
     { k: "lens",   label: "レンズ", on: true,  join: false, prefix: "" },
+    { k: "fl",     label: "焦点距離", on: true,  join: true,  prefix: "" },
     { k: "ss",     label: "SS",     on: true,  join: false, prefix: "" },
     { k: "f",      label: "F値",    on: true,  join: true,  prefix: "" },
     { k: "iso",    label: "ISO",    on: true,  join: true,  prefix: "ISO " },
@@ -300,9 +301,10 @@ function formatExif(r) {
   let cam = (r.Model || "").trim();
   const make = (r.Make || "").trim();
   if (cam && make && !cam.toLowerCase().startsWith(make.toLowerCase().split(" ")[0])) cam = make + " " + cam;
-  const t = num(r.ExposureTime), fn = num(r.FNumber);
+  const t = num(r.ExposureTime), fn = num(r.FNumber), fl = num(r.FocalLength);
   return {
     camera: cam, lens: (r.LensModel || "").trim(),
+    fl: fl > 0 ? `${+fl.toFixed(1)}mm` : "",
     ss: t > 0 ? (t >= 1 ? `${+t.toFixed(1)}s` : `1/${Math.round(1 / t)}s`) : "",
     f: fn > 0 ? `F${+fn.toFixed(1)}` : "",
     iso: r.ISO != null ? String(r.ISO) : "",
