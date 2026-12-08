@@ -213,6 +213,7 @@ let lastBox = null;
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
   document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.id === "p-" + b.dataset.tab));
+  if (b.dataset.tab === "save") startPrep(0);
 });
 
 function segment(el, opts, get, set) {
@@ -363,12 +364,15 @@ function render(p, cv) {
 }
 
 const cv = $("cv");
+const fontTried = new Set();
 function draw() {
   $("sizeV").textContent = $("size").value + "%";
   $("opV").textContent = Math.round($("op").value * 100) + "%";
   if (cur < 0) return;
+  invalidatePrep();
   const f = FONTS[S.font], str = fontStr(40);
-  if (!document.fonts.check(str)) document.fonts.load(str).then(draw).catch(() => {});
+  // 読み込み完了後に1回だけ再描画（読み込めないフォントで再描画が無限に続かないよう、試行は1回きり）
+  if (!document.fonts.check(str) && !fontTried.has(str)) { fontTried.add(str); document.fonts.load(str).then(draw).catch(() => {}); }
   lastBox = render(photos[cur], cv);
   const e = photos[cur].exif;
   $("info").textContent = photos[cur].file.name + (Object.values(e).every(v => !v) ? "\nEXIFが見つかりませんでした" : "");
@@ -464,8 +468,43 @@ $("ovshare").onclick = async () => {
 };
 $("ovx").onclick = () => { $("ov").classList.remove("on"); document.body.style.overflow = ""; };
 const isTouch = () => matchMedia("(pointer: coarse)").matches;
+// iPhoneの共有メニューは「タップの直後」でないと開けない。そこで保存タブを開いた時点で全枚を先に作っておき、
+// 「すべて保存」を押したらすぐ共有メニューへ渡す（1回のタップ。あとはメニューの「画像を保存」を押すだけ）
+var prep = { token: 0, files: null, timer: null };
+const saveAllLabel = (txt, disabled) => { $("saveAll").textContent = txt; $("saveAll").disabled = disabled; };
+function invalidatePrep() {
+  if (window.NO_SHARE || !isTouch()) return;
+  prep.token++; prep.files = null; clearTimeout(prep.timer);
+  saveAllLabel("準備中…", true);
+  if (document.querySelector('.tabs button[data-tab="save"]').classList.contains("on")) startPrep(500);
+}
+function startPrep(delay) {
+  if (window.NO_SHARE || !isTouch() || cur < 0 || prep.files) return;
+  clearTimeout(prep.timer);
+  prep.timer = setTimeout(prepareAll, delay);
+}
+async function prepareAll() {
+  const t = ++prep.token, files = [];
+  for (let i = 0; i < photos.length; i++) {
+    saveAllLabel(`準備中… ${i + 1} / ${photos.length}`, true);
+    const f = await renderFile(photos[i]);
+    if (t !== prep.token) return;          // 準備中に設定が変わったら中止（変更側が作り直す）
+    files.push(f);
+  }
+  prep.files = files;
+  saveAllLabel(`すべて保存（${files.length}枚）`, false);
+}
 $("saveAll").onclick = async () => {
-  if (isTouch()) return showResults(photos);
+  if (isTouch()) {
+    const files = prep.files;
+    if (!files) return;
+    // ここまで await なし：タップの直後に共有メニューを開く
+    if (!window.NO_SHARE && navigator.canShare && navigator.canShare({ files })) {
+      try { await navigator.share({ files }); return; }
+      catch (e) { if (e.name === "AbortError") return; }
+    }
+    return showResults(photos);          // 共有が使えない環境は一覧表示（長押し保存）
+  }
   for (const p of photos) { await save(p, false); await new Promise(r => setTimeout(r, 300)); }
 };
 
